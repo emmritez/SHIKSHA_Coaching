@@ -3765,11 +3765,17 @@
         async function deleteStudentPermanent(id) {
             if (STATE.currentRole !== "admin" || !confirm("Permanently delete this student?")) return;
             const targetUpper = String(id || "").trim().toUpperCase();
+            const foundStu = (STATE.students || []).find((x) => getStuId(x).toUpperCase() === targetUpper);
+            const targetName = foundStu ? getStuName(foundStu) : "";
+
             const delSet = getDeletedStudentIdSet();
             if (targetUpper) delSet.add(targetUpper);
             saveDeletedStudentIdSet(delSet);
 
-            STATE.students = (STATE.students || []).filter((x) => getStuId(x).toUpperCase() !== targetUpper && !delSet.has(getStuId(x).toUpperCase()));
+            STATE.students = (STATE.students || []).filter((x) => {
+                const sidU = getStuId(x).toUpperCase();
+                return sidU !== targetUpper && !delSet.has(sidU);
+            });
             safeSaveLocal("edu_erp_iam27nw_students", STATE.students);
             if (STATE.activeCardStudent && getStuId(STATE.activeCardStudent).toUpperCase() === targetUpper) {
                 STATE.activeCardStudent = STATE.students[0] || null;
@@ -3785,7 +3791,12 @@
                 }
             } catch (_) {}
 
-            await postToCloud({ action: "deleteStudent", studentId: id, deletedStudentIds: Array.from(delSet) });
+            await postToCloud({
+                action: "deleteStudent",
+                studentId: id,
+                studentName: targetName,
+                deletedStudentIds: Array.from(delSet)
+            });
             await postToCloud({
                 action: "syncAll",
                 namespace: "edu_erp_iam27nw_v1",
