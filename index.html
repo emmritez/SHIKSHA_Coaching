@@ -3271,6 +3271,7 @@
                     action: "syncAll",
                     namespace: "edu_erp_iam27nw_v1",
                     students: (STATE.students || []).map((s) => ({ ...s, photo: "", photo_data: "" })),
+                    deletedStudentIds: Array.from(getDeletedStudentIdSet()),
                     faculty: (STATE.registeredTeachers || []).map((t) => ({ ...t, photo: "", photo_data: "" })),
                     teachers: (STATE.registeredTeachers || []).map((t) => ({ ...t, photo: "", photo_data: "" })),
                     behavior_logs: STATE.behaviorLogs || [],
@@ -3300,11 +3301,20 @@
                 const res = await fetch(url);
                 const data = await res.json();
                 if (data) {
+                    const delSet = getDeletedStudentIdSet();
+                    const cloudDeleted = Array.isArray(data.deletedStudentIds) ? data.deletedStudentIds : [];
+                    cloudDeleted.forEach((did) => {
+                        const c = String(did || "").trim().toUpperCase();
+                        if (c) delSet.add(c);
+                    });
+                    saveDeletedStudentIdSet(delSet);
+
                     const rawStudents = Array.isArray(data.students) ? data.students : (Array.isArray(data.data?.students) ? data.data.students : null);
-                    if (rawStudents && rawStudents.length > 0) {
+                    if (rawStudents && rawStudents.length >= 0) {
                         const cloudMap = new Map();
                         rawStudents.forEach((s) => {
                             const sid = getStuId(s);
+                            if (delSet.has(sid.toUpperCase())) return;
                             const prev = STATE.students.find((x) => getStuId(x) === sid) || {};
                             const pickStr = (...vals) => {
                                 for (const v of vals) {
@@ -3726,6 +3736,11 @@
                 obj.admissionDate = getTodayKey();
             }
 
+            const delSet = getDeletedStudentIdSet();
+            if (delSet.has(id.toUpperCase())) {
+                delSet.delete(id.toUpperCase());
+                saveDeletedStudentIdSet(delSet);
+            }
             const idx = STATE.students.findIndex((x) => getStuId(x) === id);
             if (idx > -1) STATE.students[idx] = obj;
             else STATE.students.unshift(obj);
@@ -3739,13 +3754,44 @@
             alert(`${nameVal} (${id}) saved & synced!`);
         }
 
+        function getDeletedStudentIdSet() {
+            const arr = safeJsonParse("edu_erp_iam27nw_deleted_students", []);
+            return new Set((Array.isArray(arr) ? arr : []).map((x) => String(x || "").trim().toUpperCase()).filter(Boolean));
+        }
+        function saveDeletedStudentIdSet(idSet) {
+            safeSaveLocal("edu_erp_iam27nw_deleted_students", Array.from(idSet));
+        }
+
         async function deleteStudentPermanent(id) {
             if (STATE.currentRole !== "admin" || !confirm("Permanently delete this student?")) return;
-            STATE.students = STATE.students.filter((x) => getStuId(x) !== String(id));
+            const targetUpper = String(id || "").trim().toUpperCase();
+            const delSet = getDeletedStudentIdSet();
+            if (targetUpper) delSet.add(targetUpper);
+            saveDeletedStudentIdSet(delSet);
+
+            STATE.students = (STATE.students || []).filter((x) => getStuId(x).toUpperCase() !== targetUpper && !delSet.has(getStuId(x).toUpperCase()));
             safeSaveLocal("edu_erp_iam27nw_students", STATE.students);
+            if (STATE.activeCardStudent && getStuId(STATE.activeCardStudent).toUpperCase() === targetUpper) {
+                STATE.activeCardStudent = STATE.students[0] || null;
+            }
             closeModal("modal-student");
             renderAllViews();
-            await postToCloud({ action: "deleteStudent", studentId: id });
+
+            try {
+                ensureFirebaseRtdb();
+                if (rtdbInstance && id) {
+                    const safeKey = String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
+                    rtdbInstance.ref(`${RTDB_ROOT}/photos/students/${safeKey}`).remove().catch(() => {});
+                }
+            } catch (_) {}
+
+            await postToCloud({ action: "deleteStudent", studentId: id, deletedStudentIds: Array.from(delSet) });
+            await postToCloud({
+                action: "syncAll",
+                namespace: "edu_erp_iam27nw_v1",
+                students: (STATE.students || []).map((s) => ({ ...s, photo: "", photo_data: "" })),
+                deletedStudentIds: Array.from(delSet)
+            });
         }
 
         function openBehaviorModal(studentId, studentName, flag) {
