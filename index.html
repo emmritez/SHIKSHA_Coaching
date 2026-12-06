@@ -11842,6 +11842,7 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
       .reduce((acc, p) => acc + Number(p.amount || 0), 0);
     if (verifiedRecordsPaid > paidTotal) paidTotal = verifiedRecordsPaid;
 
+    const admParsed = typeof parseYmdDate === "function" ? parseYmdDate(s.admissionDate || s.admission_date || "") : null;
     const explicitFee = Number(s.feePending);
     s.feePending = (!admParsed && !isNaN(explicitFee) && explicitFee >= 0 && explicitFee <= 1000000000) ? explicitFee : unpaidTotal;
     const firstUnpaidMonth = unpaidCycles.length ? `${unpaidCycles[0].monthLabel} (from ${unpaidCycles[0].dueFrom})` : "All Clear";
@@ -11885,6 +11886,11 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
     const bannerLabel = document.querySelector("#admin-fee-summary-banner span.uppercase");
     const bannerVal = document.getElementById("fee-total-due-large");
     const adminBanner = document.getElementById("admin-fee-summary-banner");
+
+    if (activeInlineFeeStudentId) {
+      const selStu = (STATE.students || []).find((x) => String(getStuId(x)) === String(activeInlineFeeStudentId));
+      if (selStu) computeStudentFeeLedgerSummary(selStu);
+    }
 
     if (isStudent) {
       const stu = (STATE.students || []).find(
