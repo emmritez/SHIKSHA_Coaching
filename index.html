@@ -11733,7 +11733,15 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
 
   function parseYmdDate(str) {
     if (!str || typeof str !== "string") return null;
-    const parts = str.trim().slice(0, 10).split("-");
+    const clean = str.trim().slice(0, 10);
+    if (clean.includes("/")) {
+      const pSlash = clean.split("/");
+      if (pSlash.length === 3) {
+        const d = Number(pSlash[0]), m = Number(pSlash[1]), y = Number(pSlash[2]);
+        if (y && m && d) return { y, m, d, dt: new Date(y, m - 1, d) };
+      }
+    }
+    const parts = clean.split("-");
     if (parts.length !== 3) return null;
     const y = Number(parts[0]), m = Number(parts[1]), d = Number(parts[2]);
     if (!y || !m || !d) return null;
@@ -11756,51 +11764,54 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
     const cutoffDate = (leaveParsed && leaveParsed.dt < todayEnd) ? leaveParsed.dt : todayEnd;
 
     const admParsed = parseYmdDate(s.admissionDate || s.admission_date || "");
-    let startY, startM, startD;
-    if (admParsed) {
-      startY = admParsed.y;
-      startM = admParsed.m;
-      startD = admParsed.d;
-    } else {
-      // If admissionDate is not set, start from current month (1 cycle), not back to April
-      startY = now.getFullYear();
-      startM = now.getMonth() + 1;
-      startD = 1;
-    }
+    const billingDay = admParsed ? admParsed.d : 1;
 
+    // Financial Year runs April (month 4) to March (month 3) of the next calendar year.
+    // For any reference date (admission or cutoff), determine its FY start year (Apr..Dec -> y, Jan..Mar -> y - 1).
+    const getFyStartYear = (dtObj) => (dtObj.getMonth() < 3 ? dtObj.getFullYear() - 1 : dtObj.getFullYear());
+
+    const admDateObj = admParsed ? admParsed.dt : now;
+    const startFyYear = getFyStartYear(admDateObj);
+    const endFyYear = Math.max(startFyYear, getFyStartYear(cutoffDate));
+
+    // Build all 12 Financial Year months from Apr (startFyYear) through Mar (startFyYear + 1)
+    // (or across FYs up to endFyYear, bounded by admission date and cutoffDate)
     const cycles = [];
-    let idx = 0;
-    while (idx < 60) {
-      const totalMonths = (startM - 1) + idx;
-      const cy = startY + Math.floor(totalMonths / 12);
-      const cm = (totalMonths % 12) + 1;
-      const daysInTargetMonth = new Date(cy, cm, 0).getDate();
-      const cd = Math.min(startD, daysInTargetMonth);
-      const cycleStart = new Date(cy, cm - 1, cd);
+    for (let fy = startFyYear; fy <= endFyYear; fy++) {
+      for (let mIdx = 0; mIdx < 12; mIdx++) {
+        // mIdx 0..8 -> Apr(4)..Dec(12) in year `fy`; mIdx 9..11 -> Jan(1)..Mar(3) in year `fy + 1`
+        const cm = ((mIdx + 3) % 12) + 1;
+        const cy = mIdx < 9 ? fy : fy + 1;
+        const daysInTargetMonth = new Date(cy, cm, 0).getDate();
+        const cd = Math.min(billingDay, daysInTargetMonth);
+        const cycleStart = new Date(cy, cm - 1, cd);
 
-      // Next cycle unlocks as soon as this billing month completes (cycleStart <= cutoffDate)
-      if (cycleStart > cutoffDate && idx > 0) break;
+        // Skip cycles before admission month or after cutoff date
+        if (admParsed) {
+          const admMonthStart = new Date(admParsed.y, admParsed.m - 1, 1);
+          const curCycleMonthStart = new Date(cy, cm - 1, 1);
+          if (curCycleMonthStart < admMonthStart) continue;
+        }
+        if (cycleStart > cutoffDate) break;
 
-      const nextTotalMonths = totalMonths + 1;
-      const ny = startY + Math.floor(nextTotalMonths / 12);
-      const nm = (nextTotalMonths % 12) + 1;
-      const nd = Math.min(startD, new Date(ny, nm, 0).getDate());
-      const cycleEnd = new Date(ny, nm - 1, nd - 1);
+        const nextMonthNum = cm === 12 ? 1 : cm + 1;
+        const nextYearNum = cm === 12 ? cy + 1 : cy;
+        const nextCycleStart = new Date(nextYearNum, nextMonthNum - 1, Math.min(billingDay, new Date(nextYearNum, nextMonthNum, 0).getDate()));
+        const cycleEnd = new Date(nextCycleStart.getFullYear(), nextCycleStart.getMonth(), nextCycleStart.getDate() - 1);
 
-      const mLabel = formatMonthCycleLabel(cy, cm, cd);
-      const pad = (n) => String(n).padStart(2, "0");
-      const dueFromStr = `${cy}-${pad(cm)}-${pad(cd)}`;
-      const periodStr = `${cd} ${CAL_MONTHS[cm - 1]} ${cy} – ${cycleEnd.getDate()} ${CAL_MONTHS[cycleEnd.getMonth()]} ${cycleEnd.getFullYear()}`;
+        const mLabel = formatMonthCycleLabel(cy, cm, cd);
+        const pad = (n) => String(n).padStart(2, "0");
+        const dueFromStr = `${cy}-${pad(cm)}-${pad(cd)}`;
+        const periodStr = `${cd} ${CAL_MONTHS[cm - 1]} ${cy} – ${cycleEnd.getDate()} ${CAL_MONTHS[cycleEnd.getMonth()]} ${cycleEnd.getFullYear()}`;
 
-      cycles.push({
-        index: idx + 1,
-        monthLabel: mLabel,
-        dueFrom: dueFromStr,
-        periodStr,
-        amount: monthlyRate
-      });
-
-      idx++;
+        cycles.push({
+          index: cycles.length + 1,
+          monthLabel: mLabel,
+          dueFrom: dueFromStr,
+          periodStr,
+          amount: monthlyRate
+        });
+      }
     }
     return cycles;
   }
@@ -11950,25 +11961,71 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
   };
 
   // Override Admin Inline Student Fee Ledger so it lists every month from Admission Date onward
+    function getFullSessionTwelveMonthCycles(s) {
+    if (!s) return [];
+    const monthlyRate = Math.max(0, Number(s.monthly_fee ?? s.monthlyFee ?? s.feePending ?? 500) || 500);
+    const admParsed = typeof parseYmdDate === "function" ? parseYmdDate(s.admissionDate || s.admission_date || "") : null;
+    const billingDay = admParsed ? admParsed.d : 1;
+    const refDt = admParsed ? admParsed.dt : new Date();
+    const fyStartYear = refDt.getMonth() < 3 ? refDt.getFullYear() - 1 : refDt.getFullYear();
+
+    const list = [];
+    for (let i = 0; i < 12; i++) {
+      const cm = ((i + 3) % 12) + 1;
+      const cy = i < 9 ? fyStartYear : fyStartYear + 1;
+      const daysInTargetMonth = new Date(cy, cm, 0).getDate();
+      const cd = Math.min(billingDay, daysInTargetMonth);
+
+      const nextMonthNum = cm === 12 ? 1 : cm + 1;
+      const nextYearNum = cm === 12 ? cy + 1 : cy;
+      const cycleEnd = new Date(nextYearNum, nextMonthNum - 1, Math.min(billingDay, new Date(nextYearNum, nextMonthNum, 0).getDate()) - 1);
+
+      const mLabel = formatMonthCycleLabel(cy, cm, cd);
+      const pad = (n) => String(n).padStart(2, "0");
+      const dueFromStr = `${cy}-${pad(cm)}-${pad(cd)}`;
+      const periodStr = `${cd} ${CAL_MONTHS[cm - 1]} ${cy} – ${cycleEnd.getDate()} ${CAL_MONTHS[cycleEnd.getMonth()]} ${cycleEnd.getFullYear()}`;
+      list.push({
+        index: i + 1,
+        monthLabel: mLabel,
+        dueFrom: dueFromStr,
+        periodStr,
+        amount: monthlyRate
+      });
+    }
+    return list;
+  }
+
   window.selectStudentForInlineFee = function (stuId) {
-    const s = (STATE.students || []).find((x) => String(getStuId(x)) === String(stuId));
+    const cleanId = String(stuId || "").trim();
+    const s = (STATE.students || []).find(
+      (x) => String(getStuId(x)).trim().toLowerCase() === cleanId.toLowerCase()
+    );
     if (!s) return;
     activeInlineFeeStudentId = getStuId(s);
-    renderInlineStudentSearchResults();
+    if (typeof renderInlineStudentSearchResults === "function") {
+      renderInlineStudentSearchResults();
+    }
 
     const summary = computeStudentFeeLedgerSummary(s);
+    const full12Cycles = getFullSessionTwelveMonthCycles(s);
     const panel = document.getElementById("fee-selected-student-panel");
-    if (panel) panel.classList.remove("hidden");
+    if (panel) {
+      panel.classList.remove("hidden");
+      panel.style.display = "block";
+    }
 
-    document.getElementById("fee-sel-stu-title").innerText = getStuName(s);
-    document.getElementById("fee-sel-stu-meta").innerText = `Admission No: ${getStuId(s)} • Class: ${getStuClass(s)} • Admission Date: ${s.admissionDate || "-"} • Paid: ₹${summary.paidTotal}`;
-    document.getElementById("fee-sel-stu-pending").innerText = `₹${summary.unpaidTotal}`;
+    const titleEl = document.getElementById("fee-sel-stu-title");
+    const metaEl = document.getElementById("fee-sel-stu-meta");
+    const pendEl = document.getElementById("fee-sel-stu-pending");
+    if (titleEl) titleEl.innerText = getStuName(s);
+    if (metaEl) metaEl.innerText = `Admission No: ${getStuId(s)} • Class: ${getStuClass(s)} • Session: Apr–Mar • Admission Date: ${s.admissionDate || "-"} • Paid: ₹${summary.paidTotal}`;
+    if (pendEl) pendEl.innerText = `₹${summary.unpaidTotal}`;
 
     const paidSet = getVerifiedPaidMonthsSet(getStuId(s));
     const waitSet = getAwaitingVerificationMonthsSet(getStuId(s));
     const tbody = document.getElementById("fee-month-ledger-body");
     if (tbody) {
-      tbody.innerHTML = summary.cycles.map((c) => {
+      tbody.innerHTML = full12Cycles.map((c) => {
         const isPaid = paidSet.has(c.monthLabel);
         const isWait = !isPaid && waitSet.has(c.monthLabel);
         const statusHtml = isPaid
@@ -11993,7 +12050,7 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
               <input type="number" min="0" value="${isPaid ? 0 : c.amount}" ${isPaid ? "disabled" : ""} oninput="recalcInlineFeeTotals()" class="fee-m-amt sharp-btn w-24 bg-[#0b1329] border border-slate-700 px-2 py-1 font-bold text-white">
             </td>
             <td class="p-2">
-              <input type="number" min="0" value="0" ${isPaid ? "disabled" : ""} oninput="recalcInlineFeeTotals()" class="fee-m-disc sharp-btn w-20 bg-[#0b1329] border border-slate-700 px-2 py-1 font-bold text-amber-300">
+              <input type="number" min="0" value="0" ${isPaid ? "disabled" : ""} oninput="recalcInlineFeeTotals()" class="fee-m-disc sharp-btn w-20 bg-[#0b1329] border border-amber-600/60 px-2 py-1 font-bold text-amber-300">
             </td>
             <td class="p-2 text-right font-black ${isPaid ? "text-emerald-400" : "text-rose-400"} fee-m-net">₹${isPaid ? 0 : c.amount}</td>
           </tr>
@@ -12001,6 +12058,7 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
       }).join("");
     }
     if (typeof recalcInlineFeeTotals === "function") recalcInlineFeeTotals();
+    if (panel) panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
 
   // Override Student On-Screen Month-Wise Fee Ledger so it shows exact cycles from Admission Date onward
@@ -12103,7 +12161,7 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
                 <span class="text-emerald-400">Paid: ₹${sm.paidTotal}</span>
               </div>
             </div>
-            <button type="button" onclick="selectStudentForInlineFee('${esc(sid)}')" class="sharp-btn text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 shrink-0">Collect / Mark Paid</button>
+            <button type="button" onclick="event.stopPropagation(); window.selectStudentForInlineFee(\'${esc(sid)}\');" class="sharp-btn text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 shrink-0 cursor-pointer">Collect Fees</button>
           </div>
         `;
       }).join("") || `<p class="text-xs font-bold text-slate-400">No fee accounts.</p>`;
@@ -12427,6 +12485,136 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
       }
     });
     obs.observe(document.body, { childList: true, subtree: true });
+  });
+})();
+</script>
+
+
+<script id="shiksha-student-home-flash-alert">
+(function () {
+  "use strict";
+  const DISMISSED_KEY = "edu_erp_iam27nw_dismissed_home_flash_sig";
+
+  function getDismissedSig() {
+    try { return sessionStorage.getItem(DISMISSED_KEY) || ""; } catch (_) { return ""; }
+  }
+  function setDismissedSig(sig) {
+    try { sessionStorage.setItem(DISMISSED_KEY, sig); } catch (_) {}
+  }
+
+  function buildStudentParentAlertPayload() {
+    if (!window.STATE || STATE.currentRole !== "parent") return null;
+    const stu = (STATE.students || []).find(
+      (x) => String(getStuId(x)).toLowerCase() === String(STATE.currentStudentId || "").toLowerCase()
+    );
+    const sm = typeof computeStudentFeeLedgerSummary === "function" ? computeStudentFeeLedgerSummary(stu) : { unpaidTotal: Number(stu?.feePending || 0), firstUnpaidMonth: "-" };
+    const pendingFee = Number(sm.unpaidTotal || 0);
+
+    const latestNotice = (Array.isArray(STATE.notices) && STATE.notices.length > 0) ? STATE.notices[0] : null;
+    const stuCls = stu ? String(getStuClass(stu) || "").toLowerCase() : "";
+    const matchingTests = (Array.isArray(STATE.aiTests) ? STATE.aiTests : []).filter((t) => {
+      const tCls = String(t.className || t.class || "").toLowerCase();
+      if (!tCls || tCls === "all" || !stuCls) return true;
+      return tCls.includes(stuCls) || stuCls.includes(tCls);
+    });
+    const latestTest = matchingTests.length > 0 ? matchingTests[matchingTests.length - 1] : ((Array.isArray(STATE.aiTests) && STATE.aiTests.length > 0) ? STATE.aiTests[STATE.aiTests.length - 1] : null);
+
+    const items = [];
+    if (pendingFee > 0) {
+      items.push({
+        icon: "fa-indian-rupee-sign",
+        badge: "PENDING FEES",
+        text: `Pending Fee Balance: ₹${pendingFee} (${sm.firstUnpaidMonth}). Kindly clear pending fees on time.`
+      });
+    }
+    if (latestNotice) {
+      items.push({
+        icon: "fa-bullhorn",
+        badge: "NEW NOTICE",
+        text: `Notice: ${latestNotice.title || "Important Update"} — ${latestNotice.desc || ""}`
+      });
+    }
+    if (latestTest) {
+      items.push({
+        icon: "fa-robot",
+        badge: "EXAM / TEST",
+        text: `Exam / Online Test Available: ${latestTest.title || "Practice Test"} (${latestTest.subject || ""})`
+      });
+    }
+
+    if (!items.length) return null;
+    const sig = items.map((i) => i.badge + ":" + i.text).join("||");
+    return { items, sig };
+  }
+
+  function renderStudentHomeFlashAlert() {
+    const homeSec = document.getElementById("portal-tab-home");
+    if (!homeSec) return;
+    let banner = document.getElementById("student-home-flash-alert-box");
+    const payload = buildStudentParentAlertPayload();
+
+    if (!payload) {
+      if (banner) banner.remove();
+      return;
+    }
+
+    if (getDismissedSig() === payload.sig) {
+      if (banner) banner.remove();
+      return;
+    }
+
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.id = "student-home-flash-alert-box";
+      banner.className = "sharp-panel bg-gradient-to-r from-rose-950 via-amber-950 to-indigo-950 border-2 border-amber-400 text-white p-4 shadow-2xl relative animate-pulse";
+      homeSec.insertBefore(banner, homeSec.firstChild);
+    }
+
+    banner.innerHTML = `
+      <button type="button" id="btn-close-student-flash-alert" aria-label="Close Alert" title="Dismiss Alert"
+        class="sharp-btn absolute top-2.5 right-2.5 w-7 h-7 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs flex items-center justify-center border border-white/40 cursor-pointer z-10">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+      <div class="pr-8 space-y-2 text-xs">
+        <div class="font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+          <i class="fa-solid fa-bell text-amber-300"></i>
+          <span>Parent &amp; Student Reminder Alert</span>
+        </div>
+        <div class="space-y-1.5">
+          ${payload.items.map((it) => `
+            <div class="flex items-start gap-2 bg-black/35 border border-white/15 rounded-lg p-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950 shrink-0">${esc(it.badge)}</span>
+              <span class="font-bold text-white leading-snug">${esc(it.text)}</span>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+
+    const closeBtn = document.getElementById("btn-close-student-flash-alert");
+    if (closeBtn) {
+      closeBtn.onclick = function () {
+        setDismissedSig(payload.sig);
+        const box = document.getElementById("student-home-flash-alert-box");
+        if (box) box.remove();
+      };
+    }
+  }
+
+  const _origSwitchTabForAlert = window.switchPortalTab;
+  window.switchPortalTab = function (tab) {
+    if (typeof _origSwitchTabForAlert === "function") _origSwitchTabForAlert.apply(this, arguments);
+    renderStudentHomeFlashAlert();
+  };
+
+  const _origRenderAllForAlert = window.renderAllViews;
+  window.renderAllViews = function () {
+    if (typeof _origRenderAllForAlert === "function") _origRenderAllForAlert.apply(this, arguments);
+    renderStudentHomeFlashAlert();
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    setTimeout(renderStudentHomeFlashAlert, 150);
   });
 })();
 </script>
