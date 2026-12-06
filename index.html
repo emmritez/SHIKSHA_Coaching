@@ -3317,7 +3317,10 @@
             const badge = document.getElementById("global-sync-badge");
             if (badge && manual) badge.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-[10px]"></i> <span>Syncing</span>`;
             try {
-                const url = `${SCRIPT_URL}${SCRIPT_URL.includes("?") ? "&" : "?"}action=eduGetAll&namespace=edu_erp_iam27nw_v1&_t=${Date.now()}`;
+                const qRole = encodeURIComponent(STATE.currentRole || "");
+const qPhone = encodeURIComponent(cleanPhone(STATE.currentUserPhone || ""));
+const qStuId = encodeURIComponent(STATE.currentStudentId || "");
+const url = `${SCRIPT_URL}${SCRIPT_URL.includes("?") ? "&" : "?"}action=eduGetAll&namespace=edu_erp_iam27nw_v1&role=${qRole}&phone=${qPhone}&studentId=${qStuId}&_t=${Date.now()}`;
                 const res = await fetch(url);
                 const data = await res.json();
                 if (data) {
@@ -3351,8 +3354,8 @@
                                 ...s,
                                 id: sid,
                                 reg_no: sid,
-                                name: pickStr(s.name, s.full_name, prev.name, "Student"),
-                                full_name: pickStr(s.full_name, s.name, prev.full_name, "Student"),
+                                name: pickStr((s.name && s.name !== "Protected Student") ? s.name : "", (s.full_name && s.full_name !== "Protected Student") ? s.full_name : "", (prev.name && prev.name !== "Protected Student") ? prev.name : "", "Student"),
+                                full_name: pickStr((s.full_name && s.full_name !== "Protected Student") ? s.full_name : "", (s.name && s.name !== "Protected Student") ? s.name : "", (prev.full_name && prev.full_name !== "Protected Student") ? prev.full_name : "", "Student"),
                                 gender: pickStr(s.gender, prev.gender, "Male"),
                                 dob: pickStr(s.dob, prev.dob),
                                 school_name: pickStr(s.school_name, s.schoolName, prev.school_name),
@@ -12619,64 +12622,22 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
 <script id="shiksha-privacy-names-phones-guard">
 (function () {
   "use strict";
-  var _privTimer = null;
-  var _privRunning = false;
-
   function maskPhoneValue(rawPhone) {
     var digits = String(rawPhone || "").replace(/\D/g, "");
     if (!digits) return "";
     if (digits.length <= 4) return "****";
     return "*".repeat(Math.max(4, digits.length - 4)) + digits.slice(-4);
   }
-
   function maskPersonName(rawName) {
     var clean = String(rawName || "").trim();
-    if (!clean) return "";
+    if (!clean || clean === "Protected Student" || clean === "Protected Faculty") return clean;
     return clean.split(/\s+/).map(function (part) {
       if (part.length <= 1) return "*";
       return part[0] + "*".repeat(Math.min(5, part.length - 1));
     }).join(" ");
   }
-
-  function applyPrivacyMaskingLight() {
-    if (_privRunning || !document.body) return;
-    _privRunning = true;
-    try {
-      var isAdmin = !!(window.STATE && STATE.currentRole === "admin");
-      if (!isAdmin) {
-        var stuCards = document.querySelectorAll("#students-list-container > div");
-        for (var i = 0; i < stuCards.length; i++) {
-          var card = stuCards[i];
-          var regEl = card.querySelector("span.font-mono");
-          var sid = regEl ? regEl.textContent.trim() : "";
-          var isOwn = !!(window.STATE && STATE.currentRole === "parent" && STATE.currentStudentId && sid.toLowerCase() === String(STATE.currentStudentId).toLowerCase());
-          if (!isOwn) {
-            var titleEl = card.querySelector("h4");
-            var stuObj = (window.STATE && STATE.students || []).find(function (x) { return getStuId(x) === sid; });
-            if (titleEl && stuObj && !titleEl.dataset.privMasked) {
-              titleEl.dataset.privMasked = "1";
-              titleEl.textContent = maskPersonName(getStuName(stuObj));
-            }
-          }
-        }
-      }
-    } catch (_) {}
-    _privRunning = false;
-  }
-
-  function schedulePrivacyLight() {
-    if (_privTimer) clearTimeout(_privTimer);
-    _privTimer = setTimeout(applyPrivacyMaskingLight, 250);
-  }
-
   window.maskPhoneValue = maskPhoneValue;
   window.maskPersonName = maskPersonName;
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", schedulePrivacyLight);
-  } else {
-    schedulePrivacyLight();
-  }
 })();
 </script>
 
