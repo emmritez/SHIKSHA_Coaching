@@ -12371,11 +12371,7 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
   }
 
   window.addEventListener("DOMContentLoaded", () => {
-    enforceBidirectionalContrast(document.body);
-    const obs = new MutationObserver(() => {
-      enforceBidirectionalContrast(document.body);
-    });
-    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+    setTimeout(() => enforceBidirectionalContrast(document.body), 200);
   });
   window.addEventListener("load", () => enforceBidirectionalContrast(document.body));
 })();
@@ -12680,6 +12676,44 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
     document.addEventListener("DOMContentLoaded", schedulePrivacyLight);
   } else {
     schedulePrivacyLight();
+  }
+})();
+</script>
+
+
+<script id="shiksha-anti-freeze-loop-guard">
+(function () {
+  "use strict";
+  var _inRenderAll = false;
+  var _inUpdateKpis = false;
+  var _inRenderFees = false;
+  var _inSwitchTab = false;
+
+  function wrapGuard(fnName, flagSetter, flagGetter) {
+    var orig = window[fnName];
+    if (typeof orig !== "function") return;
+    window[fnName] = function () {
+      if (flagGetter()) return;
+      flagSetter(true);
+      try {
+        return orig.apply(this, arguments);
+      } finally {
+        setTimeout(function () { flagSetter(false); }, 30);
+      }
+    };
+  }
+
+  function installGuards() {
+    wrapGuard("renderAllViews", function (v) { _inRenderAll = v; }, function () { return _inRenderAll; });
+    wrapGuard("updateKpis", function (v) { _inUpdateKpis = v; }, function () { return _inUpdateKpis; });
+    wrapGuard("renderFees", function (v) { _inRenderFees = v; }, function () { return _inRenderFees; });
+    wrapGuard("switchPortalTab", function (v) { _inSwitchTab = v; }, function () { return _inSwitchTab; });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", installGuards);
+  } else {
+    installGuards();
   }
 })();
 </script>
