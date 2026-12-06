@@ -775,7 +775,7 @@
             <div class="inline-block px-3 py-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-700 text-[10px] font-black uppercase tracking-wider">
                 SHIKSHA Live App-to-App Audio (WebRTC)
             </div>
-            <div class="w-20 h-20 mx-auto rounded-full bg-blue-600/20 border-2 border-blue-500 flex items-center justify-center text-3xl text-blue-400 ">
+            <div class="w-20 h-20 mx-auto rounded-full bg-blue-600/20 border-2 border-blue-500 flex items-center justify-center text-3xl text-blue-400 animate-pulse">
                 <i class="fa-solid fa-phone-volume"></i>
             </div>
             <div>
@@ -3317,59 +3317,10 @@
             const badge = document.getElementById("global-sync-badge");
             if (badge && manual) badge.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-[10px]"></i> <span>Syncing</span>`;
             try {
-                const authRole = STATE.currentRole || "";
-                const authPhone = cleanPhone(STATE.currentUserPhone || "");
-                const authStuId = STATE.currentStudentId || "";
-                let authPwd = "";
-                try { authPwd = sessionStorage.getItem("edu_erp_iam27nw_auth_pwd") || ""; } catch (_) {}
-                if (!authPwd && authRole === "admin" && STATE.adminUser) {
-                    authPwd = STATE.adminUser.password || "";
-                }
-
-                const url = `${SCRIPT_URL}${SCRIPT_URL.includes("?") ? "&" : "?"}action=eduGetAll&namespace=edu_erp_iam27nw_v1&role=${encodeURIComponent(authRole)}&phone=${encodeURIComponent(authPhone)}&studentId=${encodeURIComponent(authStuId)}&password=${encodeURIComponent(authPwd)}&_t=${Date.now()}`;
+                const url = `${SCRIPT_URL}${SCRIPT_URL.includes("?") ? "&" : "?"}action=eduGetAll&namespace=edu_erp_iam27nw_v1&_t=${Date.now()}`;
                 const res = await fetch(url);
                 const data = await res.json();
                 if (data) {
-                    if (typeof data.publicStudentCount === "number") {
-                        const pStu = document.getElementById("pub-stat-students");
-                        if (pStu) pStu.innerText = data.publicStudentCount;
-                    }
-                    if (typeof data.publicTeacherCount === "number") {
-                        const pTea = document.getElementById("pub-stat-teachers");
-                        if (pTea) pTea.innerText = data.publicTeacherCount;
-                    }
-
-                    // If NOT logged in, wipe any sensitive lists from memory & localStorage so public DOM/Console has ZERO PII
-                    if (!STATE.currentRole) {
-                        STATE.students = [];
-                        STATE.registeredTeachers = [];
-                        STATE.feePayments = [];
-                        STATE.chatMessages = [];
-                        STATE.attendanceLogs = {};
-                        STATE.leaveRequests = [];
-                        STATE.monthlyExpenses = {};
-                        try {
-                            localStorage.removeItem("edu_erp_iam27nw_students");
-                            localStorage.removeItem("edu_erp_iam27nw_teachers");
-                            localStorage.removeItem("edu_erp_iam27nw_fee_payments");
-                            localStorage.removeItem("edu_erp_iam27nw_chat_messages");
-                            localStorage.removeItem("edu_erp_iam27nw_att_logs");
-                            localStorage.removeItem("edu_erp_iam27nw_leave_requests");
-                            localStorage.removeItem("edu_erp_iam27nw_monthly_expenses");
-                        } catch (_) {}
-                        if (Array.isArray(data.notices) && data.notices.length > 0) {
-                            STATE.notices = data.notices;
-                            safeSaveLocal("edu_erp_iam27nw_notices", STATE.notices);
-                        }
-                        if (Array.isArray(data.gallery) && data.gallery.length > 0) {
-                            STATE.gallery = data.gallery;
-                            safeSaveLocal("edu_erp_iam27nw_gallery", STATE.gallery);
-                        }
-                        if (badge) badge.innerHTML = `<i class="fa-solid fa-circle-check text-[10px]"></i> <span>Synced</span>`;
-                        renderAllViews();
-                        return;
-                    }
-
                     const delSet = getDeletedStudentIdSet();
                     const cloudDeleted = Array.isArray(data.deletedStudentIds) ? data.deletedStudentIds : [];
                     cloudDeleted.forEach((did) => {
@@ -3379,7 +3330,7 @@
                     saveDeletedStudentIdSet(delSet);
 
                     const rawStudents = Array.isArray(data.students) ? data.students : (Array.isArray(data.data?.students) ? data.data.students : null);
-                    if (rawStudents && rawStudents.length > 0) {
+                    if (rawStudents && rawStudents.length >= 0) {
                         const cloudMap = new Map();
                         rawStudents.forEach((s) => {
                             const sid = getStuId(s);
@@ -3391,25 +3342,17 @@
                                 }
                                 return "";
                             };
-                            const pickRealStuName = (...vals) => {
-                                for (const v of vals) {
-                                    const t = String(v || "").trim();
-                                    if (t && t !== "Student" && t !== "Protected Student") return t;
-                                }
-                                return "Student";
-                            };
                             const rawMonthly = Number(s.monthly_fee ?? s.monthlyFee ?? prev.monthly_fee ?? 0) || 0;
                             const rawPending = Number(s.feePending ?? s.fee_pending ?? prev.feePending ?? rawMonthly) || 0;
                             const safeMonthly = (rawMonthly > 0 && rawMonthly <= 10000000) ? rawMonthly : (Number(prev.monthly_fee || 0) || 0);
                             const safePending = (rawPending >= 0 && rawPending <= 100000000) ? rawPending : (Number(prev.feePending || safeMonthly) || 0);
-                            const realName = pickRealStuName(s.name, s.full_name, prev.name, prev.full_name);
                             const norm = {
                                 ...prev,
                                 ...s,
                                 id: sid,
                                 reg_no: sid,
-                                name: realName,
-                                full_name: realName,
+                                name: pickStr(s.name, s.full_name, prev.name, "Student"),
+                                full_name: pickStr(s.full_name, s.name, prev.full_name, "Student"),
                                 gender: pickStr(s.gender, prev.gender, "Male"),
                                 dob: pickStr(s.dob, prev.dob),
                                 school_name: pickStr(s.school_name, s.schoolName, prev.school_name),
@@ -3497,7 +3440,7 @@
         }
 
         function renderWebIdCard(s) {
-            if (!s || !STATE.currentRole) return;
+            if (!s) return;
             STATE.activeCardStudent = s;
             const id = getStuId(s), name = getStuName(s), cls = getStuClass(s), brd = getStuBoard(s);
             const scanUrl = `${buildBaseUrl()}?qr_stu=${encodeURIComponent(id)}`;
@@ -3923,7 +3866,6 @@
         function renderStudents() {
             const box = document.getElementById("students-list-container");
             if (!box) return;
-            if (!STATE.currentRole) { box.innerHTML = ""; return; }
             const isStaff = ["admin", "teacher"].includes(STATE.currentRole);
             const today = getTodayKey();
 
@@ -4172,7 +4114,6 @@
         function renderTeachers() {
             const box = document.getElementById("teachers-list-container");
             if (!box) return;
-            if (!STATE.currentRole) { box.innerHTML = ""; return; }
             const dt = document.getElementById("fac-att-date")?.value || getTodayKey();
             const ym = dt.slice(0, 7);
             const isAdmin = STATE.currentRole === "admin";
@@ -6226,46 +6167,18 @@
             const errBox = document.getElementById(`${p}auth-error-box`);
             const errMsg = document.getElementById(`${p}auth-error-msg`);
             errBox?.classList.add("hidden");
+            try {
+                await Promise.race([
+                    fetchCloudDatabase(false),
+                    new Promise((resolve) => setTimeout(resolve, 2500))
+                ]);
+            } catch (_) {}
 
-            const sel = document.getElementById(`${p}selected-student-id`);
-            const chosenStuId = sel ? sel.value : "";
-
-            // 1. Verify against backend `verifyLogin` first (works even when localStorage is clean/empty)
-            if (SCRIPT_URL) {
-                try {
-                    const vUrl = `${SCRIPT_URL}${SCRIPT_URL.includes("?") ? "&" : "?"}action=verifyLogin&namespace=edu_erp_iam27nw_v1&role=${encodeURIComponent(STATE.loginRoleSelect)}&phone=${encodeURIComponent(cleanPhone(phone))}&password=${encodeURIComponent(pwd)}&studentId=${encodeURIComponent(chosenStuId)}&_t=${Date.now()}`;
-                    const vRes = await Promise.race([
-                        fetch(vUrl),
-                        new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 4500))
-                    ]);
-                    const vData = await vRes.json();
-                    if (vData && vData.ok) {
-                        try { sessionStorage.setItem("edu_erp_iam27nw_auth_pwd", pwd); } catch (_) {}
-                        authorizeRole(vData.role || STATE.loginRoleSelect, phone, vData.studentId || chosenStuId || null);
-                        await fetchCloudDatabase(false);
-                        renderAllViews();
-                        return;
-                    } else if (vData && vData.needStudentPick && Array.isArray(vData.matches)) {
-                        document.getElementById(`${p}student-picker-list`).innerHTML = vData.matches.map((st) => `<button type="button" onclick="document.getElementById('${p}selected-student-id').value='${esc(st.id)}'" class="sharp-btn w-full p-2 bg-slate-800 text-white text-left text-xs font-bold">${esc(st.name)} (${esc(st.id)})</button>`).join("");
-                        document.getElementById(`${p}student-picker-box`).classList.remove("hidden");
-                        if (errMsg) errMsg.innerText = "Select student above and tap Sign In.";
-                        errBox?.classList.remove("hidden");
-                        return;
-                    } else if (vData && vData.error) {
-                        if (errMsg) errMsg.innerText = vData.error;
-                        errBox?.classList.remove("hidden");
-                        return;
-                    }
-                } catch (_) {}
-            }
-
-            // 2. Offline fallback check
             if (STATE.loginRoleSelect === "admin") {
                 if (cleanPhone(phone) !== cleanPhone(STATE.adminUser.phone) || pwd !== STATE.adminUser.password) {
                     if (errMsg) errMsg.innerText = "Invalid Admin credentials!";
                     errBox?.classList.remove("hidden"); return;
                 }
-                try { sessionStorage.setItem("edu_erp_iam27nw_auth_pwd", pwd); } catch (_) {}
                 authorizeRole("admin", phone);
             } else if (STATE.loginRoleSelect === "teacher") {
                 const t = getUniqueTeachers().find((x) => cleanPhone(x.phone) === cleanPhone(phone));
@@ -6273,7 +6186,6 @@
                     if (errMsg) errMsg.innerText = "Invalid Teacher credentials!";
                     errBox?.classList.remove("hidden"); return;
                 }
-                try { sessionStorage.setItem("edu_erp_iam27nw_auth_pwd", pwd); } catch (_) {}
                 authorizeRole("teacher", phone);
             } else {
                 const matches = STATE.students.filter((s) => cleanPhone(s.phone) === cleanPhone(phone));
@@ -6281,18 +6193,18 @@
                     if (errMsg) errMsg.innerText = "Student mobile not found!";
                     errBox?.classList.remove("hidden"); return;
                 }
-                if (matches.length > 1 && !chosenStuId) {
+                const sel = document.getElementById(`${p}selected-student-id`);
+                if (matches.length > 1 && !sel.value) {
                     document.getElementById(`${p}student-picker-list`).innerHTML = matches.map((st) => `<button type="button" onclick="document.getElementById('${p}selected-student-id').value='${getStuId(st)}'" class="sharp-btn w-full p-2 bg-slate-800 text-white text-left text-xs font-bold">${esc(getStuName(st))} (${esc(getStuId(st))})</button>`).join("");
                     document.getElementById(`${p}student-picker-box`).classList.remove("hidden");
                     if (errMsg) errMsg.innerText = "Select student above and tap Sign In.";
                     errBox?.classList.remove("hidden"); return;
                 }
-                const target = matches.length === 1 ? matches[0] : matches.find((st) => getStuId(st) === chosenStuId);
+                const target = matches.length === 1 ? matches[0] : matches.find((st) => getStuId(st) === sel.value);
                 if (!target || String(target.password || "1234").trim() !== pwd) {
                     if (errMsg) errMsg.innerText = "Incorrect password!";
                     errBox?.classList.remove("hidden"); return;
                 }
-                try { sessionStorage.setItem("edu_erp_iam27nw_auth_pwd", pwd); } catch (_) {}
                 authorizeRole("parent", phone, getStuId(target));
             }
         }
@@ -6455,36 +6367,8 @@
                 localStorage.removeItem("edu_erp_iam27nw_auth_role");
                 localStorage.removeItem("edu_erp_iam27nw_auth_phone");
                 localStorage.removeItem("edu_erp_iam27nw_auth_student_id");
-                localStorage.removeItem("edu_erp_iam27nw_students");
-                localStorage.removeItem("edu_erp_iam27nw_teachers");
-                localStorage.removeItem("edu_erp_iam27nw_fee_payments");
-                localStorage.removeItem("edu_erp_iam27nw_chat_messages");
-                localStorage.removeItem("edu_erp_iam27nw_att_logs");
-                localStorage.removeItem("edu_erp_iam27nw_leave_requests");
-                localStorage.removeItem("edu_erp_iam27nw_monthly_expenses");
-                sessionStorage.removeItem("edu_erp_iam27nw_auth_pwd");
             } catch (_) {}
-            STATE.currentRole = null;
-            STATE.currentUserPhone = null;
-            STATE.currentStudentId = null;
-            STATE.students = [];
-            STATE.registeredTeachers = [];
-            STATE.feePayments = [];
-            STATE.chatMessages = [];
-            STATE.attendanceLogs = {};
-            STATE.activeCardStudent = null;
-            STATE.activeCardTeacher = null;
-
-            // Scrub ID card & list DOM elements so DevTools / F12 has zero PII
-            if (document.getElementById("wid-name")) document.getElementById("wid-name").innerText = "Student Name";
-            if (document.getElementById("wid-class")) document.getElementById("wid-class").innerText = "Class: -";
-            if (document.getElementById("wid-father")) document.getElementById("wid-father").innerText = "Father: -";
-            if (document.getElementById("wid-phone")) document.getElementById("wid-phone").innerText = "Mob: -";
-            if (document.getElementById("students-list-container")) document.getElementById("students-list-container").innerHTML = "";
-            if (document.getElementById("fees-list-container")) document.getElementById("fees-list-container").innerHTML = "";
-            if (document.getElementById("teachers-list-container")) document.getElementById("teachers-list-container").innerHTML = "";
-            if (document.getElementById("pub-teachers-grid")) document.getElementById("pub-teachers-grid").innerHTML = "";
-
+            STATE.currentRole = null; STATE.currentUserPhone = null; STATE.currentStudentId = null;
             document.getElementById("guest-subbar-actions")?.classList.remove("hidden");
             document.getElementById("btn-header-login")?.classList.remove("hidden");
             if (document.getElementById("header-role-pill")) document.getElementById("header-role-pill").innerText = "GUEST";
@@ -12487,7 +12371,11 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
   }
 
   window.addEventListener("DOMContentLoaded", () => {
-    setTimeout(() => enforceBidirectionalContrast(document.body), 200);
+    enforceBidirectionalContrast(document.body);
+    const obs = new MutationObserver(() => {
+      enforceBidirectionalContrast(document.body);
+    });
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
   });
   window.addEventListener("load", () => enforceBidirectionalContrast(document.body));
 })();
@@ -12678,7 +12566,7 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
     if (!banner) {
       banner = document.createElement("div");
       banner.id = "student-home-flash-alert-box";
-      banner.className = "sharp-panel bg-gradient-to-r from-rose-950 via-amber-950 to-indigo-950 border-2 border-amber-400 text-white p-4 shadow-2xl relative ";
+      banner.className = "sharp-panel bg-gradient-to-r from-rose-950 via-amber-950 to-indigo-950 border-2 border-amber-400 text-white p-4 shadow-2xl relative animate-pulse";
       homeSec.insertBefore(banner, homeSec.firstChild);
     }
 
@@ -12727,186 +12615,6 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
 
   document.addEventListener("DOMContentLoaded", () => {
     setTimeout(renderStudentHomeFlashAlert, 150);
-  });
-})();
-</script>
-
-
-<script id="shiksha-privacy-names-phones-guard">
-(function () {
-  "use strict";
-  var _pTimer = null;
-  var _pBusy = false;
-
-  function maskPhoneValue(rawPhone) {
-    var digits = String(rawPhone || "").replace(/\D/g, "");
-    if (!digits) return "";
-    if (digits.length <= 4) return "****";
-    return "*".repeat(Math.max(4, digits.length - 4)) + digits.slice(-4);
-  }
-
-  function maskPersonName(rawName) {
-    var clean = String(rawName || "").trim();
-    if (!clean || clean === "Protected Student" || clean === "Protected Faculty") return clean;
-    return clean.split(/\s+/).map(function (part) {
-      if (part.length <= 1) return "*";
-      return part[0] + "*".repeat(Math.min(5, part.length - 1));
-    }).join(" ");
-  }
-
-  function maskTextField(val) {
-    var clean = String(val || "").trim();
-    if (!clean) return "";
-    if (clean.length <= 2) return "**";
-    return clean[0] + "*".repeat(Math.min(6, clean.length - 2)) + clean[clean.length - 1];
-  }
-
-  function protectSensitiveFieldsDom() {
-    if (_pBusy || !document.body) return;
-    _pBusy = true;
-    try {
-      var role = (window.STATE && STATE.currentRole) || "";
-      var isAdmin = role === "admin";
-      if (isAdmin) {
-        _pBusy = false;
-        return;
-      }
-
-      // Mask 10-digit mobile numbers on visible non-input elements
-      var els = document.querySelectorAll("div, span, p, b, strong, td, li");
-      for (var i = 0; i < els.length; i++) {
-        var el = els[i];
-        if (el.children.length > 0) continue;
-        var t = el.textContent || "";
-        if (/\b[6-9]\d{9}\b/.test(t) && !el.dataset.phMasked) {
-          el.dataset.phMasked = "1";
-          el.textContent = t.replace(/\b([6-9]\d{9})\b/g, function (m) { return maskPhoneValue(m); });
-        }
-      }
-
-      // Mask other students' class/school/parent info on student cards
-      var cards = document.querySelectorAll("#students-list-container > div");
-      for (var c = 0; c < cards.length; c++) {
-        var card = cards[c];
-        var regEl = card.querySelector("span.font-mono");
-        var sid = regEl ? regEl.textContent.trim() : "";
-        var isOwn = role === "parent" && STATE.currentStudentId && sid.toLowerCase() === String(STATE.currentStudentId).toLowerCase();
-        if (!isOwn) {
-          var subP = card.querySelector("p");
-          if (subP && !subP.dataset.clsMasked) {
-            subP.dataset.clsMasked = "1";
-            subP.textContent = "Class: " + maskTextField(subP.textContent);
-          }
-        }
-      }
-
-      // Mask Father/Mob/Class on ID Card preview if not own/admin
-      var widFather = document.getElementById("wid-father");
-      if (widFather && !widFather.dataset.pMasked) {
-        widFather.dataset.pMasked = "1";
-        widFather.textContent = "Father: " + maskPersonName(widFather.textContent.replace(/^Father:\s*/i, ""));
-      }
-      var widClass = document.getElementById("wid-class");
-      if (widClass && !widClass.dataset.pMasked) {
-        widClass.dataset.pMasked = "1";
-        widClass.textContent = "Class: " + maskTextField(widClass.textContent.replace(/^Class:\s*/i, ""));
-      }
-    } catch (_) {}
-    _pBusy = false;
-  }
-
-  function scheduleProtect() {
-    if (_pTimer) clearTimeout(_pTimer);
-    _pTimer = setTimeout(protectSensitiveFieldsDom, 300);
-  }
-
-  window.maskPhoneValue = maskPhoneValue;
-  window.maskPersonName = maskPersonName;
-  window.maskTextField = maskTextField;
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", scheduleProtect);
-  } else {
-    scheduleProtect();
-  }
-})();
-</script>
-
-
-<script id="shiksha-anti-freeze-loop-guard">
-(function () {
-  "use strict";
-  var _inRenderAll = false;
-  var _inUpdateKpis = false;
-  var _inRenderFees = false;
-  var _inSwitchTab = false;
-
-  function wrapGuard(fnName, flagSetter, flagGetter) {
-    var orig = window[fnName];
-    if (typeof orig !== "function") return;
-    window[fnName] = function () {
-      if (flagGetter()) return;
-      flagSetter(true);
-      try {
-        return orig.apply(this, arguments);
-      } finally {
-        setTimeout(function () { flagSetter(false); }, 30);
-      }
-    };
-  }
-
-  function installGuards() {
-    wrapGuard("renderAllViews", function (v) { _inRenderAll = v; }, function () { return _inRenderAll; });
-    wrapGuard("updateKpis", function (v) { _inUpdateKpis = v; }, function () { return _inUpdateKpis; });
-    wrapGuard("renderFees", function (v) { _inRenderFees = v; }, function () { return _inRenderFees; });
-    wrapGuard("switchPortalTab", function (v) { _inSwitchTab = v; }, function () { return _inSwitchTab; });
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", installGuards);
-  } else {
-    installGuards();
-  }
-})();
-</script>
-
-
-<script id="shiksha-instant-unfreeze-patch">
-(function () {
-  "use strict";
-
-  // Hard cap on any synchronous re-render cascade within a short window
-  var _renderCalls = 0;
-  var _renderResetTimer = null;
-
-  function allowRenderStep() {
-    _renderCalls++;
-    if (!_renderResetTimer) {
-      _renderResetTimer = setTimeout(function () {
-        _renderCalls = 0;
-        _renderResetTimer = null;
-      }, 250);
-    }
-    return _renderCalls <= 12;
-  }
-
-  function wrapOnceSafe(name) {
-    var orig = window[name];
-    if (typeof orig !== "function" || orig.__shikshaSafeWrapped) return;
-    var wrapped = function () {
-      if (!allowRenderStep()) return;
-      return orig.apply(this, arguments);
-    };
-    wrapped.__shikshaSafeWrapped = true;
-    window[name] = wrapped;
-  }
-
-  window.addEventListener("load", function () {
-    wrapOnceSafe("renderAllViews");
-    wrapOnceSafe("updateKpis");
-    wrapOnceSafe("renderFees");
-    wrapOnceSafe("renderStudents");
-    wrapOnceSafe("renderTeachers");
   });
 })();
 </script>
