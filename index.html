@@ -3304,18 +3304,51 @@
                     if (rawStudents && rawStudents.length > 0) {
                         const cloudMap = new Map();
                         rawStudents.forEach((s) => {
+                            const sid = getStuId(s);
+                            const prev = STATE.students.find((x) => getStuId(x) === sid) || {};
+                            const pickStr = (...vals) => {
+                                for (const v of vals) {
+                                    if (v !== undefined && v !== null && String(v).trim() !== "") return String(v).trim();
+                                }
+                                return "";
+                            };
+                            const rawMonthly = Number(s.monthly_fee ?? s.monthlyFee ?? prev.monthly_fee ?? 0) || 0;
+                            const rawPending = Number(s.feePending ?? s.fee_pending ?? prev.feePending ?? rawMonthly) || 0;
+                            const safeMonthly = (rawMonthly > 0 && rawMonthly <= 10000000) ? rawMonthly : (Number(prev.monthly_fee || 0) || 0);
+                            const safePending = (rawPending >= 0 && rawPending <= 100000000) ? rawPending : (Number(prev.feePending || safeMonthly) || 0);
                             const norm = {
+                                ...prev,
                                 ...s,
-                                id: getStuId(s),
-                                name: getStuName(s),
-                                class: getStuClass(s),
-                                board: getStuBoard(s),
-                                phone: cleanPhone(s.phone || s.father_phone || s.fatherPhone || ""),
-                                fatherName: s.fatherName || s.father_name || "",
-                                feePending: Number(s.feePending ?? s.fee_pending ?? s.monthly_fee ?? 0),
-                                admissionDate: s.admissionDate || s.admission_date || "",
-                                leavingDate: s.leavingDate || s.leaving_date || "",
-                                photo: s.photo || s.photo_data || (STATE.students.find((x) => getStuId(x) === getStuId(s))?.photo || "")
+                                id: sid,
+                                reg_no: sid,
+                                name: pickStr(s.name, s.full_name, prev.name, "Student"),
+                                full_name: pickStr(s.full_name, s.name, prev.full_name, "Student"),
+                                gender: pickStr(s.gender, prev.gender, "Male"),
+                                dob: pickStr(s.dob, prev.dob),
+                                school_name: pickStr(s.school_name, s.schoolName, prev.school_name),
+                                class: pickStr(s.class, s.student_class, prev.class, "1st"),
+                                student_class: pickStr(s.student_class, s.class, prev.student_class, "1st"),
+                                section: pickStr(s.section, prev.section, "A").toUpperCase(),
+                                board: pickStr(s.board, s.school_board, prev.board, "CBSE"),
+                                fatherName: pickStr(s.fatherName, s.father_name, prev.fatherName),
+                                father_name: pickStr(s.father_name, s.fatherName, prev.father_name),
+                                phone: cleanPhone(pickStr(s.phone, s.father_phone, s.fatherPhone, prev.phone)),
+                                father_occupation: pickStr(s.father_occupation, prev.father_occupation),
+                                motherName: pickStr(s.motherName, s.mother_name, prev.motherName),
+                                mother_name: pickStr(s.mother_name, s.motherName, prev.mother_name),
+                                mother_phone: cleanPhone(pickStr(s.mother_phone, prev.mother_phone)),
+                                password: pickStr(s.password, prev.password, "1234"),
+                                address: pickStr(s.address, prev.address),
+                                subjects_ix_x: pickStr(s.subjects_ix_x, s.previous_result, prev.subjects_ix_x),
+                                height: pickStr(s.height, prev.height),
+                                weight: pickStr(s.weight, prev.weight),
+                                monthly_fee: safeMonthly,
+                                feePending: safePending,
+                                admissionDate: pickStr(s.admissionDate, s.admission_date, prev.admissionDate),
+                                admission_date: pickStr(s.admission_date, s.admissionDate, prev.admission_date),
+                                leavingDate: pickStr(s.leavingDate, s.leaving_date, prev.leavingDate),
+                                leaving_date: pickStr(s.leaving_date, s.leavingDate, prev.leaving_date),
+                                photo: pickStr(s.photo, s.photo_data, prev.photo)
                             };
                             cloudMap.set(norm.id, norm);
                         });
@@ -3618,7 +3651,10 @@
             document.getElementById("inp-stu-dob").value = s.dob || "";
             document.getElementById("inp-stu-school").value = s.school_name || s.schoolName || "";
             document.getElementById("inp-stu-class").value = getStuClass(s);
+            if (document.getElementById("inp-stu-section")) document.getElementById("inp-stu-section").value = (s.section || "A").toUpperCase();
             document.getElementById("inp-stu-board").value = getStuBoard(s);
+            if (document.getElementById("inp-stu-height")) document.getElementById("inp-stu-height").value = s.height || "";
+            if (document.getElementById("inp-stu-weight")) document.getElementById("inp-stu-weight").value = s.weight || "";
             document.getElementById("inp-stu-father").value = s.fatherName || s.father_name || "";
             document.getElementById("inp-stu-phone").value = s.phone || "";
             document.getElementById("inp-stu-focc").value = s.father_occupation || "";
@@ -3674,10 +3710,21 @@
                 subjects_ix_x: (document.getElementById("inp-stu-sub")?.value || "").trim(),
                 feePending: Number(document.getElementById("inp-stu-fee")?.value || 0),
                 monthly_fee: Number(document.getElementById("inp-stu-fee")?.value || 0),
+                height: (document.getElementById("inp-stu-height")?.value || "").trim(),
+                weight: (document.getElementById("inp-stu-weight")?.value || "").trim(),
                 admissionDate: document.getElementById("inp-stu-adm-date")?.value || getTodayKey(),
+                admission_date: document.getElementById("inp-stu-adm-date")?.value || getTodayKey(),
                 leavingDate: document.getElementById("inp-stu-leave-date")?.value || "",
+                leaving_date: document.getElementById("inp-stu-leave-date")?.value || "",
                 photo
             };
+
+            const cleanFee = Math.max(0, Number(document.getElementById("inp-stu-fee")?.value || 0) || 0);
+            obj.monthly_fee = cleanFee;
+            obj.feePending = cleanFee;
+            if (!obj.admissionDate) {
+                obj.admissionDate = getTodayKey();
+            }
 
             const idx = STATE.students.findIndex((x) => getStuId(x) === id);
             if (idx > -1) STATE.students[idx] = obj;
@@ -11636,9 +11683,9 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
       startM = admParsed.m;
       startD = admParsed.d;
     } else {
-      // Fallback: current academic session start (Apr of current/prev year)
-      startY = (now.getMonth() >= 3) ? now.getFullYear() : (now.getFullYear() - 1);
-      startM = 4;
+      // If admissionDate is not set, start from current month (1 cycle), not back to April
+      startY = now.getFullYear();
+      startM = now.getMonth() + 1;
       startD = 1;
     }
 
@@ -11738,7 +11785,8 @@ body.light-portal #view-portal .bg-slate-900 { background: #f1f4fa !important; }
       .reduce((acc, p) => acc + Number(p.amount || 0), 0);
     if (verifiedRecordsPaid > paidTotal) paidTotal = verifiedRecordsPaid;
 
-    s.feePending = unpaidTotal;
+    const explicitFee = Number(s.feePending);
+    s.feePending = (!admParsed && !isNaN(explicitFee) && explicitFee >= 0 && explicitFee <= 1000000000) ? explicitFee : unpaidTotal;
     const firstUnpaidMonth = unpaidCycles.length ? `${unpaidCycles[0].monthLabel} (from ${unpaidCycles[0].dueFrom})` : "All Clear";
 
     return {
