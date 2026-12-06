@@ -1075,7 +1075,7 @@
                                 <div class="bg-gradient-to-r from-blue-700 to-indigo-800 text-white px-3 py-2 flex items-center justify-between">
                                     <div>
                                         <div class="text-[11px] font-black leading-tight">SHIKSHA APS</div>
-                                        <div class="text-[9px] text-blue-100">Session 2026-27 • Panchwati, Jhansi</div>
+                                        <div class="text-[9px] text-blue-100">FY 2026-27 (Apr–Mar) • Panchwati, Jhansi</div>
                                     </div>
                                     <span id="wid-reg" class="text-[9px] font-mono font-black bg-white text-blue-800 px-1.5 py-0.5 rounded">SCI-001</span>
                                 </div>
@@ -1143,7 +1143,7 @@
                                 <div class="bg-gradient-to-r from-emerald-700 to-teal-800 text-white px-3 py-2 flex items-center justify-between">
                                     <div>
                                         <div class="text-[11px] font-black leading-tight">SHIKSHA APS</div>
-                                        <div class="text-[9px] text-emerald-100">Faculty ID Card • Session 2026-27</div>
+                                        <div class="text-[9px] text-emerald-100">Faculty ID Card • FY 2026-27 (Apr–Mar)</div>
                                     </div>
                                     <span id="fid-code" class="text-[9px] font-mono font-black bg-white text-emerald-900 px-1.5 py-0.5 rounded">FAC-001</span>
                                 </div>
@@ -2634,6 +2634,24 @@
             "ARTS"
         ];
         const MONTHS_SHORT = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
+
+        function getFinancialYearStartYear(refDate) {
+            const d = refDate instanceof Date ? refDate : new Date();
+            // Months 0..2 are Jan..Mar -> FY started in previous calendar year
+            return d.getMonth() < 3 ? d.getFullYear() - 1 : d.getFullYear();
+        }
+        function getFinancialYearLabel(refDate) {
+            const sy = getFinancialYearStartYear(refDate);
+            return `${sy}-${String((sy + 1) % 100).padStart(2, "0")}`;
+        }
+        function getFinancialYearMonths(refDate) {
+            const sy = getFinancialYearStartYear(refDate);
+            return MONTHS_SHORT.map((m, idx) => {
+                const yr = idx < 9 ? sy : sy + 1;
+                return { short: m, year: yr, label: `${m} ${yr}`, ym: `${yr}-${String(((idx + 3) % 12) + 1).padStart(2, "0")}` };
+            });
+        }
+
         const DEFAULT_ADMIN = { phone: "8840762198", password: "EmmRitez@1990" };
 
         function safeJsonParse(key, fallback) {
@@ -3048,13 +3066,15 @@
         }
 
         function renderFeeMonthGrid() {
-            const yr = new Date().getFullYear();
-            const cur = new Date().toLocaleString("en-US", { month: "short" });
+            const now = new Date();
+            const cur = now.toLocaleString("en-US", { month: "short" });
             const box = document.getElementById("web-fee-months-boxes");
             if (!box) return;
-            box.innerHTML = MONTHS_SHORT.map((m) => {
-                const lbl = `${m} ${yr}`;
-                return `<label class="sharp-btn flex items-center gap-1 p-1.5 bg-slate-100 border border-slate-400 text-[11px] font-bold cursor-pointer"><input type="checkbox" name="w-fee-mon" value="${lbl}" ${m === cur ? "checked" : ""}><span>${lbl}</span></label>`;
+            const fyMonths = getFinancialYearMonths(now);
+            box.innerHTML = fyMonths.map((fm) => {
+                const lbl = fm.label;
+                const isCur = fm.short === cur && fm.year === now.getFullYear();
+                return `<label class="sharp-btn flex items-center gap-1 p-1.5 bg-slate-100 border border-slate-400 text-[11px] font-bold cursor-pointer"><input type="checkbox" name="w-fee-mon" value="${lbl}" ${isCur ? "checked" : ""}><span>${lbl}</span></label>`;
             }).join("");
         }
 
@@ -3489,7 +3509,7 @@
             doc.setDrawColor(15, 23, 42); doc.setLineWidth(0.5); doc.rect(0.4, 0.4, 85.2, 53.2);
             doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(8);
             doc.text("SHIKSHA APS", 3.5, 5.5);
-            doc.setFontSize(5.8); doc.text("Student ID Card • Session 2026-27 • Panchwati, Jhansi", 3.5, 9.8);
+            doc.setFontSize(5.8); doc.text("Student ID Card • FY 2026-27 (Apr–Mar) • Panchwati, Jhansi", 3.5, 9.8);
 
             // Student Photo Box on Left (x=3.5, y=15, w=16, h=20)
             doc.setDrawColor(100, 116, 139); doc.setLineWidth(0.3); doc.rect(3.5, 15, 16, 20);
@@ -3565,7 +3585,7 @@
             doc.setDrawColor(15, 23, 42); doc.setLineWidth(0.5); doc.rect(0.4, 0.4, 85.2, 53.2);
             doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(8);
             doc.text("SHIKSHA APS", 3.5, 5.5);
-            doc.setFontSize(5.8); doc.text("Faculty Identity Card • Session 2026-27 • Panchwati, Jhansi", 3.5, 9.8);
+            doc.setFontSize(5.8); doc.text("Faculty Identity Card • FY 2026-27 (Apr–Mar) • Panchwati, Jhansi", 3.5, 9.8);
 
             // Faculty Photo Box on Left (x=3.5, y=15, w=16, h=20)
             doc.setDrawColor(100, 116, 139); doc.setLineWidth(0.3); doc.rect(3.5, 15, 16, 20);
@@ -6781,7 +6801,7 @@
                         if (cleanM) paidMonthsSet.add(cleanM);
                     });
                 });
-            const unpaidMonthsCount = MONTHS_SHORT.filter((m) => !paidMonthsSet.has(`${m} ${new Date().getFullYear()}`)).length;
+            const unpaidMonthsCount = getFinancialYearMonths(new Date()).filter((fm) => !paidMonthsSet.has(fm.label)).length;
             s.feePending = Math.max(0, unpaidMonthsCount * monthlyRate);
             return s.feePending;
         }
@@ -7370,7 +7390,7 @@
             doc.text("SHIKSHA APS", 105, 17, { align: "center" });
             doc.setFontSize(9.5);
             doc.setFont("helvetica", "normal");
-            doc.text("ANNUAL COMPOSITE PROGRESS REPORT CARD • SESSION 2026–27", 105, 24, { align: "center" });
+            doc.text("ANNUAL COMPOSITE PROGRESS REPORT CARD • FY 2026–27 (APR–MAR)", 105, 24, { align: "center" });
 
             doc.setTextColor(15, 23, 42);
             doc.setDrawColor(148, 163, 184);
@@ -8457,7 +8477,7 @@
 
                     <div style="text-align:center;margin:10px 0 12px;">
                         <div style="font-family:Georgia,serif;font-size:19px;font-weight:bold;">Progress Report</div>
-                        <div style="font-size:12px;font-weight:bold;margin-top:2px;">Academic Session 2026-27</div>
+                        <div style="font-size:12px;font-weight:bold;margin-top:2px;">Academic FY 2026-27 (Apr–Mar)</div>
                     </div>
 
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin:10px 0 14px;font-size:12px;">
@@ -8587,7 +8607,7 @@
             ctx.font = "bold 17px Georgia, serif";
             ctx.fillText("Progress Report", w / 2, 120);
             ctx.font = "bold 12px Arial, sans-serif";
-            ctx.fillText("Academic Session 2026-27", w / 2, 138);
+            ctx.fillText("Academic FY 2026-27 (Apr–Mar)", w / 2, 138);
 
             const dTop = 152, dX = 36, dW = w - 72;
             const pW = 78, pH = 90, pX = dX + dW - pW, pY = dTop;
@@ -8881,7 +8901,7 @@
                 <div class="bg-[#1e293b] text-white p-3 rounded-lg flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <div class="text-sm font-black tracking-wide">SHIKSHA APS — REPORT CARD</div>
-                        <div class="text-[11px] text-slate-300">Academic Session 2026–27 &bull; Panchwati, Jhansi</div>
+                        <div class="text-[11px] text-slate-300">Financial Year 2026–27 (Apr–Mar) &bull; Panchwati, Jhansi</div>
                     </div>
                     <div class="text-right text-[11px] font-bold">
                         <div>Overall: <span class="text-amber-300">${grand}/${maxGrand} (${pct}%)</span></div>
@@ -9082,7 +9102,7 @@
                 <div class="bg-[#1e293b] text-white p-3 rounded-lg flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <div class="text-sm font-black tracking-wide">SHIKSHA APS — REPORT CARD</div>
-                        <div class="text-[11px] text-slate-300">Academic Session 2026–27 &bull; Panchwati, Jhansi</div>
+                        <div class="text-[11px] text-slate-300">Financial Year 2026–27 (Apr–Mar) &bull; Panchwati, Jhansi</div>
                     </div>
                     <div class="text-right text-[11px] font-bold">
                         <div>Overall: <span class="text-amber-300">${grand}/${maxGrand} (${pct}%)</span></div>
@@ -9281,7 +9301,7 @@
                 <div class="bg-[#1e293b] text-white p-3 rounded-lg flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <div class="text-sm font-black tracking-wide">SHIKSHA APS — REPORT CARD</div>
-                        <div class="text-[11px] text-slate-300">Academic Session 2026–27 &bull; Panchwati, Jhansi</div>
+                        <div class="text-[11px] text-slate-300">Financial Year 2026–27 (Apr–Mar) &bull; Panchwati, Jhansi</div>
                     </div>
                     <div class="text-right text-[11px] font-bold">
                         <div>Overall: <span class="text-amber-300">${grand}/${maxGrand} (${pct}%)</span></div>
@@ -10447,8 +10467,10 @@
           })
       );
 
-    tbody.innerHTML = MONTHS_SHORT.map((m) => {
-      const mLbl = `${m} ${yr}`;
+    const fyMonthsForStu = getFinancialYearMonths(new Date());
+    tbody.innerHTML = fyMonthsForStu.map((fm) => {
+      const m = fm.short;
+      const mLbl = fm.label;
       const isPaid = paidMonthsSet.has(mLbl);
       const isAwaiting = !isPaid && pendingVerifySet.has(mLbl);
       const badgeHtml = isPaid
