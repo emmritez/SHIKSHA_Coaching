@@ -12619,5 +12619,127 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
 })();
 </script>
 
+
+<script id="shiksha-privacy-names-phones-guard">
+(function () {
+  "use strict";
+
+  function maskPhoneValue(rawPhone) {
+    const digits = String(rawPhone || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.length <= 4) return "****";
+    return "*".repeat(Math.max(4, digits.length - 4)) + digits.slice(-4);
+  }
+
+  function maskPersonName(rawName) {
+    const clean = String(rawName || "").trim();
+    if (!clean) return "";
+    const parts = clean.split(/\s+/);
+    return parts.map((part) => {
+      if (part.length <= 1) return "*";
+      return part[0] + "*".repeat(Math.min(5, part.length - 1));
+    }).join(" ");
+  }
+
+  function canSeeFullPiiForStudent(stu) {
+    if (!window.STATE || !STATE.currentRole) return false;
+    if (STATE.currentRole === "admin") return true;
+    if (STATE.currentRole === "parent" && STATE.currentStudentId && stu) {
+      return String(getStuId(stu)).toLowerCase() === String(STATE.currentStudentId).toLowerCase();
+    }
+    return false;
+  }
+
+  function canSeeFullPiiForTeacher(t) {
+    if (!window.STATE || !STATE.currentRole) return false;
+    if (STATE.currentRole === "admin") return true;
+    if (STATE.currentRole === "teacher" && STATE.currentUserPhone && t) {
+      return cleanPhone(t.phone) === cleanPhone(STATE.currentUserPhone);
+    }
+    return false;
+  }
+
+  function applyPrivacyMaskingToDom() {
+    if (!document.body) return;
+    const isAdmin = !!(window.STATE && STATE.currentRole === "admin");
+    const isLoggedIn = !!(window.STATE && STATE.currentRole);
+
+    // Mask standalone 10-digit mobile numbers in visible DOM text when not logged in as Admin
+    if (!isAdmin) {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+      let node;
+      while ((node = walker.nextNode())) {
+        const parent = node.parentElement;
+        if (!parent || parent.tagName === "SCRIPT" || parent.tagName === "STYLE" || parent.tagName === "INPUT" || parent.tagName === "TEXTAREA") continue;
+        if (parent.closest && (parent.closest("#modal-app-call") || parent.closest("#chat-messages-box"))) continue;
+        const txt = node.nodeValue || "";
+        const masked = txt.replace(/\b([6-9]\d{9})\b/g, (m) => maskPhoneValue(m));
+        if (masked !== txt) {
+          node.nodeValue = masked;
+        }
+      }
+    }
+
+    // In Student Directory & Fees list: mask other students' names/phones for non-admin or other students
+    if (!isAdmin) {
+      const stuCards = document.querySelectorAll("#students-list-container > div");
+      stuCards.forEach((card) => {
+        const regEl = card.querySelector("span.font-mono");
+        const sid = regEl ? regEl.textContent.trim() : "";
+        const stuObj = (window.STATE && STATE.students || []).find((x) => getStuId(x) === sid);
+        if (!canSeeFullPiiForStudent(stuObj)) {
+          const titleEl = card.querySelector("h4");
+          if (titleEl && stuObj) {
+            titleEl.textContent = maskPersonName(getStuName(stuObj));
+          }
+        }
+      });
+
+      const feeCards = document.querySelectorAll("#fees-list-container > div");
+      feeCards.forEach((card) => {
+        const boldEl = card.querySelector("b");
+        if (boldEl) {
+          const m = boldEl.textContent.match(/^(.*?)\s*\(([^)]+)\)$/);
+          if (m) {
+            const namePart = m[1].trim();
+            const idPart = m[2].trim();
+            const stuObj = (window.STATE && STATE.students || []).find((x) => getStuId(x) === idPart);
+            if (!canSeeFullPiiForStudent(stuObj)) {
+              boldEl.textContent = `${maskPersonName(namePart)} (${idPart})`;
+            }
+          }
+        }
+      });
+    }
+
+    // Mask faculty names & phones when unauthenticated
+    if (!isLoggedIn) {
+      const facCards = document.querySelectorAll("#teachers-list-container > div, #pub-teachers-grid > div");
+      facCards.forEach((card) => {
+        const bEl = card.querySelector("b");
+        if (bEl) {
+          const raw = bEl.textContent.replace(/\s*\((Male|Female|Other)\)\s*$/i, "").trim();
+          const tObj = (window.STATE && getUniqueTeachers ? getUniqueTeachers() : []).find((x) => getFacName(x) === raw);
+          if (!canSeeFullPiiForTeacher(tObj)) {
+            bEl.textContent = maskPersonName(raw);
+          }
+        }
+      });
+    }
+  }
+
+  window.maskPhoneValue = maskPhoneValue;
+  window.maskPersonName = maskPersonName;
+
+  window.addEventListener("DOMContentLoaded", () => {
+    setTimeout(applyPrivacyMaskingToDom, 120);
+    const obs = new MutationObserver(() => {
+      applyPrivacyMaskingToDom();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+  });
+})();
+</script>
+
 </body>
 </html>
