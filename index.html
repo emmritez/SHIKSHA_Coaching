@@ -775,7 +775,7 @@
             <div class="inline-block px-3 py-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-700 text-[10px] font-black uppercase tracking-wider">
                 SHIKSHA Live App-to-App Audio (WebRTC)
             </div>
-            <div class="w-20 h-20 mx-auto rounded-full bg-blue-600/20 border-2 border-blue-500 flex items-center justify-center text-3xl text-blue-400 animate-pulse">
+            <div class="w-20 h-20 mx-auto rounded-full bg-blue-600/20 border-2 border-blue-500 flex items-center justify-center text-3xl text-blue-400 ">
                 <i class="fa-solid fa-phone-volume"></i>
             </div>
             <div>
@@ -12562,7 +12562,7 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
     if (!banner) {
       banner = document.createElement("div");
       banner.id = "student-home-flash-alert-box";
-      banner.className = "sharp-panel bg-gradient-to-r from-rose-950 via-amber-950 to-indigo-950 border-2 border-amber-400 text-white p-4 shadow-2xl relative animate-pulse";
+      banner.className = "sharp-panel bg-gradient-to-r from-rose-950 via-amber-950 to-indigo-950 border-2 border-amber-400 text-white p-4 shadow-2xl relative ";
       homeSec.insertBefore(banner, homeSec.firstChild);
     }
 
@@ -12715,6 +12715,47 @@ body:not(.light-portal) :is(.portal-card, aside, header, footer, #view-public, #
   } else {
     installGuards();
   }
+})();
+</script>
+
+
+<script id="shiksha-instant-unfreeze-patch">
+(function () {
+  "use strict";
+
+  // Hard cap on any synchronous re-render cascade within a short window
+  var _renderCalls = 0;
+  var _renderResetTimer = null;
+
+  function allowRenderStep() {
+    _renderCalls++;
+    if (!_renderResetTimer) {
+      _renderResetTimer = setTimeout(function () {
+        _renderCalls = 0;
+        _renderResetTimer = null;
+      }, 250);
+    }
+    return _renderCalls <= 12;
+  }
+
+  function wrapOnceSafe(name) {
+    var orig = window[name];
+    if (typeof orig !== "function" || orig.__shikshaSafeWrapped) return;
+    var wrapped = function () {
+      if (!allowRenderStep()) return;
+      return orig.apply(this, arguments);
+    };
+    wrapped.__shikshaSafeWrapped = true;
+    window[name] = wrapped;
+  }
+
+  window.addEventListener("load", function () {
+    wrapOnceSafe("renderAllViews");
+    wrapOnceSafe("updateKpis");
+    wrapOnceSafe("renderFees");
+    wrapOnceSafe("renderStudents");
+    wrapOnceSafe("renderTeachers");
+  });
 })();
 </script>
 
